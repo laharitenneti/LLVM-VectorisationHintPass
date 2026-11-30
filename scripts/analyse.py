@@ -1,5 +1,9 @@
 import statistics
 import csv
+import sys
+
+#folder with the three CSVs; defaults to the matrix add results
+folder = sys.argv[1] if len(sys.argv) > 1 else "results/raw"
 
 def load(path):
 	times = []
@@ -16,9 +20,9 @@ def report(name, times):
 	print(f"  Max:     {max(times)} ms")
 	print(f"  Stdev:   {statistics.stdev(times):.2f} ms\n")
 
-without_pass = load("results/raw/without_pass.csv")
-no_hint = load("results/raw/vectoriser_no_hint.csv")
-with_pass = load("results/raw/with_pass.csv")
+without_pass = load(f"{folder}/without_pass.csv")
+no_hint = load(f"{folder}/vectoriser_no_hint.csv")
+with_pass = load(f"{folder}/with_pass.csv")
 
 report("Vectoriser off (old 'without pass')", without_pass)
 report("Vectoriser on, no hint", no_hint)
