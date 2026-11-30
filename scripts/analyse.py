@@ -6,27 +6,33 @@ def load(path):
 	with open(path) as f:
 		reader = csv.DictReader(f)
 		for row in reader:
-			times.append(int(row["time_ms"]))
+			times.append(int(row["time_ms"].split()[0]))  #keeping only the number, dropping " ms"
 	return times
 
-with_pass = load("results/raw/with_pass.csv")
+def report(name, times):
+	print(f"=== {name} ===")
+	print(f"  Median:  {statistics.median(times)} ms")
+	print(f"  Min:     {min(times)} ms")
+	print(f"  Max:     {max(times)} ms")
+	print(f"  Stdev:   {statistics.stdev(times):.2f} ms\n")
+
 without_pass = load("results/raw/without_pass.csv")
+no_hint = load("results/raw/vectoriser_no_hint.csv")
+with_pass = load("results/raw/with_pass.csv")
 
-wp_median = statistics.median(with_pass)
-wop_median = statistics.median(without_pass)
+report("Vectoriser off (old 'without pass')", without_pass)
+report("Vectoriser on, no hint", no_hint)
+report("Vectoriser on, with hint (my pass)", with_pass)
 
-print("=== With Pass ===")
-print(f"  Median:  {wp_median} ms")
-print(f"  Min:     {min(with_pass)} ms")
-print(f"  Max:     {max(with_pass)} ms")
-print(f"  Stdev:   {statistics.stdev(with_pass):.2f} ms")
+off_median = statistics.median(without_pass)
+nohint_median = statistics.median(no_hint)
+hint_median = statistics.median(with_pass)
 
-print("\n=== Without Pass ===")
-print(f"  Median:  {wop_median} ms")
-print(f"  Min:     {min(without_pass)} ms")
-print(f"  Max:     {max(without_pass)} ms")
-print(f"  Stdev:   {statistics.stdev(without_pass):.2f} ms")
+#what the vectoriser itself does
+print("=== Vectoriser effect (off vs on, no hint) ===")
+print(f"  {off_median / nohint_median:.2f}x faster")
 
-print(f"\n=== Speedup ===")
-print(f"  {wop_median / wp_median:.2f}x faster with pass")
-print(f"  {100 * (wop_median - wp_median) / wop_median:.1f}% reduction in runtime")
+#what my hint adds on top of the vectoriser
+print("\n=== Hint effect (no hint vs with hint) ===")
+print(f"  {nohint_median / hint_median:.2f}x")
+print(f"  difference: {nohint_median - hint_median} ms")
