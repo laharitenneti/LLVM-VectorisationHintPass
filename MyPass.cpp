@@ -12,15 +12,22 @@ using namespace llvm;
 namespace {
   struct MyPass : public PassInfoMixin<MyPass> {
     PreservedAnalyses run(Function &F, FunctionAnalysisManager &FAM) {
-      //printing the fxn name
-      outs() << "Visiting function: " << F.getName() << "\n";
 
       //using LoopInfo (LLVM's native tool) to detect loops
       LoopInfo &LI = FAM.getResult<LoopAnalysis>(F);
 
-       //iterating to find top-level loops in the function
-      for (Loop *L : LI) {
-        outs() << "Found a loop with header: " << L->getHeader()->getName() << "\n";
+      //skipping functions without loops (keeps the std library functions out of the output)
+      if (LI.empty())
+        return PreservedAnalyses::all();
+
+      //printing the fxn name
+      outs() << "Visiting function: " << F.getName() << "\n";
+
+      //Visiting every loop (nested ones too), but tagging only innermost ones (where LoopVectorize works)
+      for (Loop *L : LI.getLoopsInPreorder()) {
+        if (!L->isInnermost())
+          continue;
+        outs() << "Found the innermost loop in " << F.getName() << " with header: " << L->getHeader()->getName() << " (depth " << L->getLoopDepth() << ")\n";
 
         //Identifying the latch block
         BasicBlock *Latch = L->getLoopLatch();
@@ -36,6 +43,26 @@ namespace {
           continue;
         }
 
+        //Check existing metadata
+        MDNode *ExistingMD = BI->getMetadata("llvm.loop");
+
+        //Skip if it already has a vectorise directive (a programmer's pragma, or an earlier run of this pass)
+        bool AlreadyHinted = false;
+        if (ExistingMD) {
+          for (unsigned i = 1; i < ExistingMD->getNumOperands(); i++) {
+            if (auto *N = dyn_cast<MDNode>(ExistingMD->getOperand(i)))
+              if (N->getNumOperands() > 0)
+                if (auto *S = dyn_cast<MDString>(N->getOperand(0)))
+                  if (S->getString().starts_with("llvm.loop.vectorize") || S->getString() == "llvm.loop.isvectorized")
+                    AlreadyHinted = true;
+          }
+        }
+
+        if (AlreadyHinted) {
+          outs() << " Already has a vectorize directive; skipping\n";
+          continue;
+        }
+
         //Fetch the context
         LLVMContext &Ctx = F.getContext();
 
@@ -45,8 +72,6 @@ namespace {
         ValueAsMetadata *TrueMD = ValueAsMetadata::get(TrueVal);
         MDNode *VectorizeHint = MDNode::get(Ctx, {HintName, TrueMD});
 
-        //Check existing metadata
-        MDNode *ExistingMD = BI->getMetadata("llvm.loop");
 
         //Copy it into an empty list
         SmallVector<Metadata *, 4> MDs;
@@ -68,6 +93,7 @@ namespace {
 
         //Attach the metadata node to the loop.
         BI->setMetadata("llvm.loop", LoopID);
+        outs() << "Tagged.\n";
       }
 
       // //----- Metadata testing; Constructing an MDNode -----
