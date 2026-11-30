@@ -56,13 +56,15 @@
 | Without pass| 1141 ms | 1135 ms | 1173 ms | 7.37ms  |
 
 **Speedup:** 5.26x faster with pass
-**Correction (2026-11-30):** this speedup is the effect of the loop vectoriser, not the hint. "Without pass" also skipped the vectoriser. See Entry 3.
 **Runtime reduction:** 81%
+
+**Correction (2026-11-30):** this speedup is the effect of the loop vectoriser, not the hint. "Without pass" also skipped the vectoriser. See Entries 3 and 5.
 
 **Notes:**
 - Run 1 of with-pass was 255ms (likely cache warmup), settled to ~215-220ms after
 - Without-pass results highly stable across all 30 runs
 - Single-run figures from Entry 1 (227ms / 1149ms) consistent with these medians
+- Raw data from this entry is kept in results/raw/entry2/
 
 ---
 
@@ -119,14 +121,15 @@ Innermost loop for.body3 (depth 2) tagged. In main, for.body3 (depth 2) and for.
 **Check — pass run twice (`-passes='my-pass,my-pass'`):**
 The second run skipped every loop: "Already has a vectorize directive; skipping".
 
-**Not yet done:** 30-run three-variant timing for matrix_add; the other kernels (strided, short trip count, conditional store, float reduction).
 ---
 
 ## Entry 5 — Matrix add, 30 runs with the control
 
 **Date:** 2026-11-30
-**Git commit:** 910c50c
-**Method:** scripts/run_benchmark.sh (one warm-up run each, 30 runs), scripts/analyse.py
+**Git commit:** 910c50c (pass as in Entry 4)
+**Machine / OS / LLVM:** as Entry 1
+**Pipeline:** as Entry 1 for "off" and "with hint"; as Entry 3 for "no hint". All binaries built from IR with clang++ -O0.
+**Method:** scripts/run_benchmark.sh (one warm-up run of each binary, then 30 runs; each run executes the three binaries in the same order), scripts/analyse.py
 **Correctness check:** 251000 ✓ (all three)
 
 | Variant | Median | Min | Max | Stdev |
@@ -139,15 +142,19 @@ The second run skipped every loop: "Already has a vectorize directive; skipping"
 
 **Notes:**
 - One outlier in the hint runs (run 4, 398 ms) inflates the stdev; the median is unaffected.
-- Confirms Entry 3 with 30 runs: the speedup is the vectoriser's. LLVM already vectorises this loop.
+- Confirms Entry 3 with 30 runs: the speedup is the vectoriser's. LLVM already vectorises this loop, so the hint adds nothing.
 
 ---
 
 ## Entry 6 — Strided kernel (stride 8), old pipeline
 
 **Date:** 2026-11-30
+**Git commit:** 82f8bac (pass as in Entry 4)
+**Machine / OS / LLVM:** as Entry 1
 **Benchmark:** benchmarks/strided/strided.cpp, C[i*8] = A[i*8] + B[i*8], N = 200000, 1000 repetitions
-**Correctness check:** 6 ✓ (all three)
+**Pipeline:** as Entry 5 (clang++ -O0 from IR); binaries runStridedOff, runStridedNoHint, runStridedHint
+**Method:** scripts/run_strided.sh (one warm-up run each, then 30 runs), scripts/analyse.py results/raw/strided
+**Correctness check:** C[8000] = 6 ✓ (all three). Note: this checks a single element only.
 
 **Vectoriser remarks for strided_add:**
 - No hint: "the cost-model indicates that vectorization is not beneficial"
@@ -159,20 +166,27 @@ The second run skipped every loop: "Already has a vectorize directive; skipping"
 | Vectoriser on, no hint | 375.5 ms | 364 ms | 497 ms | 25.04 ms |
 | Vectoriser on, with hint | 318 ms | 303 ms | 342 ms | 8.67 ms |
 
-**Hint effect:** 1.18x.
+**Vectoriser effect:** 1.00x (LLVM declined the loop, so "off" and "no hint" run the same scalar code). **Hint effect:** 1.18x.
 
-**Notes:** binaries built from IR with clang++ -O0, so the scalar code is unoptimised. Checked in Entry 7.
+**Notes:**
+- First loop where the hint changed the generated code: it overrode the cost model's "not beneficial".
+- Binaries built from IR with clang++ -O0, so the scalar code is unoptimised. Checked in Entry 7.
 
 ---
 
 ## Entry 7 — Strided kernel, same IR built with -O3
 
 **Date:** 2026-11-30
+**Git commit:** 82f8bac
+**Machine / OS / LLVM:** as Entry 1
+
 **Builds:**
-- Off: clang++ -O3 -fno-vectorize -fno-slp-vectorize strided_canonical.ll
-- No hint: clang++ -O3 strided_nohint.ll (remark: vectorisation not beneficial)
-- With hint: clang++ -O3 strided_hint.ll
-**Method:** scripts/run_strided_o3.sh, 30 runs
+- Off: clang++ -O3 -fno-vectorize -fno-slp-vectorize strided_canonical.ll → runStridedOffO3
+- No hint: clang++ -O3 strided_nohint.ll → runStridedNoHintO3 (remark: "the cost-model indicates that vectorization is not beneficial")
+- With hint: clang++ -O3 strided_hint.ll → runStridedHintO3 (strided_add already vectorised, width 2)
+
+**Method:** scripts/run_strided_o3.sh (one warm-up run each, then 30 runs), scripts/analyse.py results/raw/strided_o3
+**Correctness check:** C[8000] = 6 ✓ (all three). Single element only, as in Entry 6.
 
 | Variant | Median | Min | Max | Stdev |
 |---|---|---|---|---|
@@ -183,6 +197,22 @@ The second run skipped every loop: "Already has a vectorize directive; skipping"
 **Hint effect:** 0.99x (4 ms, within the spread).
 
 **Findings:**
-1. At -O3 the scalar loop is as fast as the forced vector loop. The 1.18x in Entry 6 came from poor -O0 code, not from vectorisation.
+1. At -O3 the scalar loop (about 314 ms) is as fast as the forced vector loop. The 1.18x in Entry 6 came from poor -O0 code, not from vectorisation.
 2. LLVM's cost model was right to decline this loop.
 3. With the hint, clang warns "loop not vectorized: the optimizer was unable to perform the requested transformation" for the timing loop in main (it contains a call). Tagging every innermost loop causes warnings for loops that can never be vectorised.
+
+**Notes:**
+- Spread is much larger than in Entry 6 (stdev above 20 ms for all three), so the machine was noisier during this run. The medians are close enough that the conclusion holds.
+- The run script executes the binaries in the same order every run (hint, off, no hint). Rotating the order would spread any drift more evenly.
+
+---
+
+## Summary so far (2026-11-30)
+
+| Test | Hint effect | What it means |
+|---|---|---|
+| Matrix add, -O0 back end (Entry 5) | 1.00x | LLVM already vectorises the loop; the 5.27x is the vectoriser's |
+| Strided, -O0 back end (Entry 6) | 1.18x | Hint overrode the cost model; looked like a win |
+| Strided, -O3 (Entry 7) | 0.99x | With optimised code the win disappears; the cost model was right |
+
+**Not yet tested:** short trip count, conditional store, floating-point reduction; matrix add built with -O3.
