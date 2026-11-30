@@ -120,3 +120,69 @@ Innermost loop for.body3 (depth 2) tagged. In main, for.body3 (depth 2) and for.
 The second run skipped every loop: "Already has a vectorize directive; skipping".
 
 **Not yet done:** 30-run three-variant timing for matrix_add; the other kernels (strided, short trip count, conditional store, float reduction).
+---
+
+## Entry 5 — Matrix add, 30 runs with the control
+
+**Date:** 2026-11-30
+**Git commit:** 910c50c
+**Method:** scripts/run_benchmark.sh (one warm-up run each, 30 runs), scripts/analyse.py
+**Correctness check:** 251000 ✓ (all three)
+
+| Variant | Median | Min | Max | Stdev |
+|---|---|---|---|---|
+| Vectoriser off | 1138 ms | 1132 ms | 1157 ms | 5.21 ms |
+| Vectoriser on, no hint | 216 ms | 209 ms | 222 ms | 2.91 ms |
+| Vectoriser on, with hint | 216.5 ms | 213 ms | 398 ms | 33.95 ms |
+
+**Vectoriser effect:** 5.27x. **Hint effect:** 1.00x.
+
+**Notes:**
+- One outlier in the hint runs (run 4, 398 ms) inflates the stdev; the median is unaffected.
+- Confirms Entry 3 with 30 runs: the speedup is the vectoriser's. LLVM already vectorises this loop.
+
+---
+
+## Entry 6 — Strided kernel (stride 8), old pipeline
+
+**Date:** 2026-11-30
+**Benchmark:** benchmarks/strided/strided.cpp, C[i*8] = A[i*8] + B[i*8], N = 200000, 1000 repetitions
+**Correctness check:** 6 ✓ (all three)
+
+**Vectoriser remarks for strided_add:**
+- No hint: "the cost-model indicates that vectorization is not beneficial"
+- With hint: "vectorized loop (vectorization width: 2, interleaved count: 1)"
+
+| Variant | Median | Min | Max | Stdev |
+|---|---|---|---|---|
+| Vectoriser off | 375 ms | 363 ms | 381 ms | 4.90 ms |
+| Vectoriser on, no hint | 375.5 ms | 364 ms | 497 ms | 25.04 ms |
+| Vectoriser on, with hint | 318 ms | 303 ms | 342 ms | 8.67 ms |
+
+**Hint effect:** 1.18x.
+
+**Notes:** binaries built from IR with clang++ -O0, so the scalar code is unoptimised. Checked in Entry 7.
+
+---
+
+## Entry 7 — Strided kernel, same IR built with -O3
+
+**Date:** 2026-11-30
+**Builds:**
+- Off: clang++ -O3 -fno-vectorize -fno-slp-vectorize strided_canonical.ll
+- No hint: clang++ -O3 strided_nohint.ll (remark: vectorisation not beneficial)
+- With hint: clang++ -O3 strided_hint.ll
+**Method:** scripts/run_strided_o3.sh, 30 runs
+
+| Variant | Median | Min | Max | Stdev |
+|---|---|---|---|---|
+| Vectoriser off | 313.5 ms | 283 ms | 388 ms | 22.84 ms |
+| Vectoriser on, no hint | 313.5 ms | 289 ms | 494 ms | 36.74 ms |
+| Vectoriser on, with hint | 317.5 ms | 287 ms | 383 ms | 21.33 ms |
+
+**Hint effect:** 0.99x (4 ms, within the spread).
+
+**Findings:**
+1. At -O3 the scalar loop is as fast as the forced vector loop. The 1.18x in Entry 6 came from poor -O0 code, not from vectorisation.
+2. LLVM's cost model was right to decline this loop.
+3. With the hint, clang warns "loop not vectorized: the optimizer was unable to perform the requested transformation" for the timing loop in main (it contains a call). Tagging every innermost loop causes warnings for loops that can never be vectorised.
