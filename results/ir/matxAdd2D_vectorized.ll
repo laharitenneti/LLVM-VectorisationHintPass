@@ -252,7 +252,7 @@ vector.body:                                      ; preds = %vector.body, %vecto
   %index.next = add nuw i32 %index, 16
   %vec.ind.next = add <4 x i32> %step.add.3, splat (i32 4)
   %32 = icmp eq i32 %index.next, 992
-  br i1 %32, label %middle.block, label %vector.body, !llvm.loop !14
+  br i1 %32, label %middle.block, label %vector.body, !llvm.loop !13
 
 middle.block:                                     ; preds = %vector.body
   br i1 false, label %for.end, label %vec.epilog.iter.check
@@ -291,7 +291,7 @@ vec.epilog.vector.body:                           ; preds = %vec.epilog.vector.b
   %index.next7 = add nuw i32 %index5, 4
   %vec.ind.next8 = add <4 x i32> %vec.ind6, splat (i32 4)
   %47 = icmp eq i32 %index.next7, 1000
-  br i1 %47, label %vec.epilog.middle.block, label %vec.epilog.vector.body, !llvm.loop !15
+  br i1 %47, label %vec.epilog.middle.block, label %vec.epilog.vector.body, !llvm.loop !14
 
 vec.epilog.middle.block:                          ; preds = %vec.epilog.vector.body
   br i1 true, label %for.end, label %vec.epilog.scalar.ph
@@ -321,7 +321,7 @@ for.body3:                                        ; preds = %vec.epilog.scalar.p
 for.inc:                                          ; preds = %for.body3
   %inc = add nsw i32 %j.01, 1
   %cmp2 = icmp slt i32 %inc, 1000
-  br i1 %cmp2, label %for.body3, label %for.end, !llvm.loop !16
+  br i1 %cmp2, label %for.body3, label %for.end, !llvm.loop !15
 
 for.end:                                          ; preds = %vec.epilog.middle.block, %middle.block, %for.inc
   br label %for.inc11
@@ -329,7 +329,7 @@ for.end:                                          ; preds = %vec.epilog.middle.b
 for.inc11:                                        ; preds = %for.end
   %inc12 = add nsw i32 %i.02, 1
   %cmp = icmp slt i32 %inc12, 1000
-  br i1 %cmp, label %iter.check, label %for.end13, !llvm.loop !17
+  br i1 %cmp, label %iter.check, label %for.end13, !llvm.loop !16
 
 for.end13:                                        ; preds = %for.inc11
   %call = call i64 @_ZNSt3__16chrono12steady_clock3nowEv() #7
@@ -346,7 +346,7 @@ for.body17:                                       ; preds = %for.inc18, %for.end
 for.inc18:                                        ; preds = %for.body17
   %inc19 = add nsw i32 %t.03, 1
   %cmp16 = icmp slt i32 %inc19, 1000
-  br i1 %cmp16, label %for.body17, label %for.end20, !llvm.loop !18
+  br i1 %cmp16, label %for.body17, label %for.end20, !llvm.loop !17
 
 for.end20:                                        ; preds = %for.inc18
   %call21 = call i64 @_ZNSt3__16chrono12steady_clock3nowEv() #7
@@ -1200,10 +1200,10 @@ attributes #8 = { noreturn nounwind }
 !9 = !{!"llvm.loop.unroll.runtime.disable"}
 !10 = distinct !{!10, !7, !8, !9}
 !11 = distinct !{!11, !7, !8}
-!12 = distinct !{!12, !7, !13}
-!13 = !{!"llvm.loop.vectorize.enable", i1 true}
+!12 = distinct !{!12, !7}
+!13 = distinct !{!13, !7, !8, !9}
 !14 = distinct !{!14, !7, !8, !9}
-!15 = distinct !{!15, !7, !8, !9}
-!16 = distinct !{!16, !7, !9, !8}
-!17 = distinct !{!17, !7, !13}
-!18 = distinct !{!18, !7, !13}
+!15 = distinct !{!15, !7, !9, !8}
+!16 = distinct !{!16, !7}
+!17 = distinct !{!17, !7, !18}
+!18 = !{!"llvm.loop.vectorize.enable", i1 true}
