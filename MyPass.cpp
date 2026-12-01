@@ -131,6 +131,10 @@ namespace {
 extern "C" LLVM_ATTRIBUTE_WEAK ::llvm::PassPluginLibraryInfo llvmGetPassPluginInfo() {
   return {
     LLVM_PLUGIN_API_VERSION, "MyPass", LLVM_VERSION_STRING, [](PassBuilder &PB) {
+      //running the pass inside clang's normal -O2/-O3 pipeline, just before the loop vectoriser runs
+      PB.registerVectorizerStartEPCallback([](FunctionPassManager &FPM, OptimizationLevel Level) {
+        FPM.addPass(MyPass());
+      });
       PB.registerPipelineParsingCallback([](StringRef Name, FunctionPassManager &FPM, ArrayRef<PassBuilder::PipelineElement>) {
         if (Name == "my-pass") {
           FPM.addPass(MyPass());
