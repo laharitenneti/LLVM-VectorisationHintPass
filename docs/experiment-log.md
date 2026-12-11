@@ -207,12 +207,68 @@ The second run skipped every loop: "Already has a vectorize directive; skipping"
 
 ---
 
-## Summary so far (2026-11-30)
+## Entry 8: TSVC_2, with and without the hint
 
-| Test | Hint effect | What it means |
+**Goal:** look for genuine speed-ups from the hint on a standard benchmark (about 150 loops), instead of only my own tests.
+
+**Machine / OS / LLVM:** as Entry 1
+
+**Builds:** (TSVC_2 from UoB-HPC, all clang -O3 -fstrict-aliasing -march=native)
+- No hint: tsvc_vec_default (TSVC's normal build)
+- With hint: tsvc_hint_default (same flags plus -fpass-plugin=build/libMyPass.so)
+- Fast-math: tsvc_vec_relaxed (TSVC's own build). Used as a check, because the hint also lets the vectoriser reorder floating-point sums
+
+**Method:** ran no hint and with hint twice each (round 1 and round 2), plus fast-math once. both_rounds.py compares them. A loop only counts if it is more than 10% faster or slower in both rounds. For each loop that counts, I checked the vectoriser remarks with and without the hint.
+
+**Correctness check:** TSVC prints a checksum per loop. Same checksum with and without the hint for all real wins and losses below. Most of the fast-math-like loops changed checksum.
+
+| Group | Loops | Hint effect (round 1 / round 2) |
 |---|---|---|
-| Matrix add, -O0 back end (Entry 5) | 1.00x | LLVM already vectorises the loop; the 5.27x is the vectoriser's |
-| Strided, -O0 back end (Entry 6) | 1.18x | Hint overrode the cost model; looked like a win |
-| Strided, -O3 (Entry 7) | 0.99x | With optimised code the win disappears; the cost model was right |
+| Real wins | s253, s272, s278, s128, s274, s491, s351 | 1.51x/1.50x, 1.39x/1.23x, 1.34x/1.33x, 1.27x/1.29x, 1.28x/1.24x, 1.17x/1.25x, 1.18x/1.18x |
+| Real losses | s2101, s441, s2710 | 0.79x/0.77x, 0.75x/0.83x, 0.86x/0.88x |
+| Same as fast-math | vsumr, vdotr, s311, s312, s313, s317, s319 | speed-up matches fast-math |
+| Noise | about 38 loops | faster in one round, slower in the other (e.g. vas 0.61x then 1.64x) |
 
-**Not yet tested:** short trip count, conditional store, floating-point reduction; matrix add built with -O3.
+**Hint effect:** 1.17x to 1.51x on 7 loops, 0.75x to 0.88x on 3 loops, nothing real on the rest.
+
+**Findings:**
+- For all 10 real wins and losses, the remark without the hint is "vectorization is not beneficial", and with the hint "vectorized loop" (width 4, width 2 for s351). So the hint changed the decision exactly where the cost model said no. It was too cautious for 7 loops and right for 3.
+- s173 looked like a win, but gets the same decision (width 4, interleave 4) both ways, so it is noise.
+- The fast-math-like loops are sums. The hint let them be reordered, like -ffast-math, which is not a new effect and changes the result slightly.
+- Code: s253 and s272 have an if with one small path, and in TSVC's data that if is always true (s253: a = 1 vs b = 0.000001; s272: e = 2 vs t = 1). s441 has a three-way if, and s2710 has nested ifs (four paths). s2101 reads the diagonal aa[i][i], so its data is not side by side (like Entry 6/7).
+- All these ifs are perfectly predictable in TSVC's data, so branch prediction does not explain the wins and losses.
+- Only 2 rounds, so the exact numbers are rough.
+
+## Entry 9: how much of the loop goes into the if
+
+**Goal:** check whether the hint stops paying when fewer elements go into the if (s253's loop body, one variable changed).
+
+**Machine / OS / LLVM:** as Entry 1
+
+**Builds:** (benchmarks/branchfrac/branchfrac.cpp, N = 200000, 1000 repetitions. The if checks m[i], and the first pct% of elements pass, kept in one block so the branch is easy to predict)
+- Off: clang++ -O3 -fno-vectorize branchfrac.cpp → runFracOff
+- No hint: clang++ -O3 branchfrac.cpp → runFracNoHint (remark on the if loop: "the cost-model indicates that vectorization is not beneficial")
+- With hint: clang++ -O3 -fpass-plugin=build/libMyPass.so branchfrac.cpp → runFracHint (remark: "vectorized loop (vectorization width: 4, interleaved count: 1)")
+
+**Method:** scripts/run_branchfrac.sh (pct = 0, 25, 50, 75, 100; one warm-up run each, then 30 runs), scripts/analyse_branchfrac.py (medians)
+
+**Correctness check:** check value (c[N/2]) the same for all three builds (1001 at 100%, 1 at 0%) ✓
+
+| % into the if | Off | No hint | With hint | Hint effect |
+|---|---|---|---|---|
+| 0% | 99 ms | 98 ms | 65 ms | 1.51x |
+| 25% | 111 ms | 113 ms | 74 ms | 1.53x |
+| 50% | 129 ms | 127.5 ms | 80 ms | 1.59x |
+| 75% | 145 ms | 144 ms | 89.5 ms | 1.61x |
+| 100% | 160 ms | 160 ms | 97 ms | 1.65x |
+
+**Hint effect:** 1.51x to 1.65x at every percentage.
+
+**Findings:**
+- The hint wins at every percentage, even 0%. For a loop with one small path in the if, the cost model's "not beneficial" is wrong whatever the data is.
+- I expected it to lose at low percentages, because the vector code computes the if's work for all 4 lanes and throws away what is not needed. It does not lose, because that work is tiny here (one multiply, one subtract), and checking 4 elements at once saves more.
+- Off and No hint are the same, so without the hint this loop stays scalar.
+- With the hint, the time still goes up with the percentage (65 → 97 ms), but half as fast as scalar (98 → 160 ms).
+- So the TSVC losses (s441, s2710) are probably about having more paths with more work each, not about how often the if is taken. Next: the same loop with 1, 2, 3 and 4 paths. Also check the assembly to see how the stores inside the if are done.
+
+---
