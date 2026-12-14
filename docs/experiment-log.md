@@ -302,3 +302,34 @@ The second run skipped every loop: "Already has a vectorize directive; skipping"
 - This supports the idea from Entry 9: the more paths the vector code computes and throws away, the less forcing vectorisation is worth.
 - It does not match s441 though. My 3-path loop is almost s441's body, but it wins 1.17x here while s441 lost (0.75x to 0.83x). Differences: s441 compares floats (d[i] < 0, d[i] == 0) and mine compares ints, and TSVC's arrays (32000 elements) fit in cache while mine (200000) do not. Next: change these one at a time.
 ---
+## Entry 11: why s441 loses (compare type vs array size)
+
+**Goal:** my 3-path loop (Entry 10) won 1.17x but s441, with almost the same body, lost in TSVC. Test the two differences: int vs float comparison, and array size (TSVC's 32000 elements fit in cache, my 200000 do not).
+
+**Machine / OS / LLVM:** as Entry 1
+
+**Builds:** (benchmarks/s441like/s441like.cpp. Two 3-path loops with the same work in each path: paths3_int compares m[i] == 0 / == 1, paths3_float compares d[i] < 0 / == 0 like s441. Elements split into three sorted blocks. REPS = 200000000 / N so total work is the same at both sizes)
+- Off: clang++ -O3 -fno-vectorize, at N = 200000 (big) and -DN=32000 (small) → runS441Off_big / _small
+- No hint: clang++ -O3 → runS441NoHint_big / _small (remarks: both loops "the cost-model indicates that vectorization is not beneficial")
+- With hint: clang++ -O3 -fpass-plugin=build/libMyPass.so → runS441Hint_big / _small (both loops "vectorized loop (vectorization width: 4, interleaved count: 1)")
+
+**Method:** scripts/run_s441like.sh (2 sizes x 2 compare types x 3 builds; one warm-up run each, then 30 runs), scripts/analyse_s441like.py (medians)
+
+**Correctness check:** a[0] and a[N-1] the same for all three builds (big: 126 63.5, small: 782.25 391.625) ✓
+
+| Size | Compare | Off | No hint | With hint | Hint effect |
+|---|---|---|---|---|---|
+| 200000 | int | 127.5 ms | 128 ms | 112 ms | 1.14x |
+| 200000 | float | 125 ms | 125 ms | 150 ms | 0.83x |
+| 32000 | int | 124 ms | 123 ms | 110 ms | 1.12x |
+| 32000 | float | 124 ms | 124 ms | 149 ms | 0.83x |
+
+**Hint effect:** 1.12x to 1.14x with int compares, 0.83x with float compares, at both sizes.
+
+**Findings:**
+- Array size makes no difference, so cache is not why s441 loses.
+- The compare type decides it. With float compares (like s441) the hint loses 0.83x, which matches s441 in TSVC (0.75x to 0.83x). With int compares, the same loop wins.
+- The scalar versions (Off, No hint) take the same time with ints or floats. Only the vector version gets slower with floats (112 → 150 ms), so the vectoriser makes worse code for the float compares.
+- The cost model says "not beneficial" for both loops, but that is wrong for the int one and right for the float one. It cannot tell them apart.
+- Next: look at the assembly of both loops to see what the vector code does differently.
+---
