@@ -333,3 +333,19 @@ The second run skipped every loop: "Already has a vectorize directive; skipping"
 - The cost model says "not beneficial" for both loops, but that is wrong for the int one and right for the float one. It cannot tell them apart.
 - Next: look at the assembly of both loops to see what the vector code does differently.
 ---
+## Entry 12: assembly of the s441-like loops
+
+**Goal:** find out why the vector version of paths3_float is slower than paths3_int (Entry 11).
+
+**Machine / OS / LLVM:** as Entry 1
+
+**Method:** clang++ -O3 -fpass-plugin=build/libMyPass.so -S s441like.cpp, then cut out paths3_int and paths3_float with awk (150 and 155 lines).
+
+**Findings:**
+- In both loops only the maths is vectorised (one fmla.4s per path, 4 lanes at once). There is no blend (bsl/bif) and no 4-wide store. For each path, every lane is checked with a scalar branch and stored on its own (st1.s {v}[lane]). So per 4 elements: 3 vector computations, 12 lane checks, up to 4 single-lane stores. NEON has no masked store, so LLVM does the stores one lane at a time.
+- This explains Entry 9 (more lanes passing, more single-lane stores, so the hint's time goes up with the percentage) and Entry 10 (each extra path adds 4 more checks, and by 4 paths that overhead beats the gain).
+- Int version: each lane's m value is copied out of the vector register once (4 copies) and reused for all three paths with plain integer compares.
+- Float version: each path builds its own mask (fcmle/fcmlt/fcmeq, mvn, xtn, and) and copies the lanes out again, giving 12 lane copies plus about 8 extra mask instructions per 4 elements. Moving values from vector to normal registers is slow, which is the extra 38 ms (112 → 150 ms).
+- The scalar loop does one compare chain and one store per element either way, so it is the same speed for ints and floats.
+---
+
