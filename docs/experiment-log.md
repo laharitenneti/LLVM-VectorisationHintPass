@@ -272,3 +272,33 @@ The second run skipped every loop: "Already has a vectorize directive; skipping"
 - So the TSVC losses (s441, s2710) are probably about having more paths with more work each, not about how often the if is taken. Next: the same loop with 1, 2, 3 and 4 paths. Also check the assembly to see how the stores inside the if are done.
 
 ---
+## Entry 10: how many paths in the if
+
+**Goal:** Entry 9 showed one small path always wins. Check whether more paths (more work thrown away by the vector code) make the hint lose, like s441 and s2710 in TSVC.
+
+**Machine / OS / LLVM:** as Entry 1
+
+**Builds:** (benchmarks/branchpaths/branchpaths.cpp, N = 200000, 1000 repetitions. Four loops with 1, 2, 3 and 4 paths. Each element takes exactly one path, with the elements split into equal sorted blocks like s441. Each path adds a different product of b = 0.5, c = 0.25, d = 0.125 to a[i])
+- Off: clang++ -O3 -fno-vectorize branchpaths.cpp → runPathsOff
+- No hint: clang++ -O3 branchpaths.cpp → runPathsNoHint (remarks: 1 and 2 paths vectorized anyway; 3 and 4 paths "the cost-model indicates that vectorization is not beneficial")
+- With hint: clang++ -O3 -fpass-plugin=build/libMyPass.so branchpaths.cpp → runPathsHint (all four "vectorized loop (vectorization width: 4)")
+
+**Method:** scripts/run_branchpaths.sh (paths = 1 to 4; one warm-up run each, then 30 runs), scripts/analyse_branchpaths.py (medians)
+
+**Correctness check:** a[0] and a[N-1] the same for all three builds (1 path: 126 126, 2: 126 251, 3: 126 63.5, 4: 126 63.5) ✓
+
+| Paths | Off | No hint | With hint | Hint effect |
+|---|---|---|---|---|
+| 1 | 126 ms | 76 ms | 74 ms | 1.03x |
+| 2 | 106 ms | 43 ms | 43 ms | 1.00x |
+| 3 | 139 ms | 130 ms | 111 ms | 1.17x |
+| 4 | 137 ms | 137 ms | 143.5 ms | 0.95x |
+
+**Hint effect:** none at 1 and 2 paths (already vectorised), 1.17x at 3 paths, 0.95x at 4 paths.
+
+**Findings:**
+- 1 and 2 paths work as a control. The cost model vectorises them anyway, and the hint changes nothing.
+- The cost model refuses both 3 and 4 paths. Forcing it pays at 3 paths and loses at 4, so the real break-even is between 3 and 4 paths and the cost model gives up one path too early here.
+- This supports the idea from Entry 9: the more paths the vector code computes and throws away, the less forcing vectorisation is worth.
+- It does not match s441 though. My 3-path loop is almost s441's body, but it wins 1.17x here while s441 lost (0.75x to 0.83x). Differences: s441 compares floats (d[i] < 0, d[i] == 0) and mine compares ints, and TSVC's arrays (32000 elements) fit in cache while mine (200000) do not. Next: change these one at a time.
+---
